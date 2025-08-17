@@ -1,0 +1,208 @@
+# =============================================================================
+# ANYTHING.AI OMNICHAIN BETTING ASSISTANT - DOCKER COMPOSE CONFIGURATION
+# =============================================================================
+
+version: '3.8'
+
+services:
+  # Backend Agent Service
+  agent:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.agent
+    container_name: anything-ai-agent
+    ports:
+      - "3001:3001"
+    environment:
+      # Service Configuration
+      - NODE_ENV=production
+      - PORT=3001
+      - LOG_LEVEL=info
+      
+      # Blockchain Configuration
+      - CHAIN_A_RPC=${CHAIN_A_RPC:-https://eth-sepolia.g.alchemy.com/v2/demo}
+      - CHAIN_B_RPC=${CHAIN_B_RPC:-https://sepolia.base.org}
+      - CHAIN_A_CHAIN_ID=${CHAIN_A_CHAIN_ID:-11155111}
+      - CHAIN_B_CHAIN_ID=${CHAIN_B_CHAIN_ID:-84532}
+      
+      # Contract Addresses
+      - CONTRACT_BET_EXECUTOR_A=${CONTRACT_BET_EXECUTOR_A:-}
+      - CONTRACT_OAPP_A=${CONTRACT_OAPP_A:-}
+      - CONTRACT_PAYOUT_MANAGER_A=${CONTRACT_PAYOUT_MANAGER_A:-}
+      - CONTRACT_HEDGE_EXECUTOR_B=${CONTRACT_HEDGE_EXECUTOR_B:-}
+      - CONTRACT_OAPP_B=${CONTRACT_OAPP_B:-}
+      - CONTRACT_RECIPIENT_VAULT_B=${CONTRACT_RECIPIENT_VAULT_B:-}
+      
+      # LayerZero Configuration
+      - LAYERZERO_ENDPOINT_SEPOLIA=${LAYERZERO_ENDPOINT_SEPOLIA:-0x6EDCE65403992e310A62460808c4b910D972f10f}
+      - LAYERZERO_ENDPOINT_BASE_SEPOLIA=${LAYERZERO_ENDPOINT_BASE_SEPOLIA:-0x6EDCE65403992e310A62460808c4b910D972f10f}
+      
+      # CCIP Configuration
+      - CCIP_ROUTER_SEPOLIA=${CCIP_ROUTER_SEPOLIA:-0x0BF3dE8c5D3e8A2B34D2BEeB17ABfCeBaf363A59}
+      - CCIP_ROUTER_BASE_SEPOLIA=${CCIP_ROUTER_BASE_SEPOLIA:-0xD3b06cEbF099CE7DA4AcCf578aaebFDBd6e88a93}
+      
+      # Mock/Demo Configuration
+      - DEMO_PRIVATE_KEY=${DEMO_PRIVATE_KEY:-0x0000000000000000000000000000000000000000000000000000000000000001}
+      - ENABLE_MOCK_MODE=${ENABLE_MOCK_MODE:-true}
+      - CDP_API_KEY=${CDP_API_KEY:-stub}
+      - X402_API_KEY=${X402_API_KEY:-stub}
+    
+    volumes:
+      # Persistent logs
+      - agent_logs:/app/logs
+      # Development hot reload (comment out for production)
+      - ../apps/agent/src:/app/apps/agent/src:ro
+    
+    networks:
+      - anything-ai-network
+    
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3001/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    
+    restart: unless-stopped
+    
+    labels:
+      - "com.anything-ai.service=agent"
+      - "com.anything-ai.environment=development"
+
+  # Frontend Web Application
+  web:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.web
+    container_name: anything-ai-web
+    ports:
+      - "3000:3000"
+    environment:
+      # Next.js Configuration
+      - NODE_ENV=production
+      - PORT=3000
+      - NEXT_TELEMETRY_DISABLED=1
+      
+      # Backend API Configuration
+      - NEXT_PUBLIC_AGENT_BASE_URL=http://agent:3001
+      - NEXT_PUBLIC_API_TIMEOUT=30000
+      
+      # Blockchain Explorer URLs
+      - NEXT_PUBLIC_CHAIN_A_EXPLORER=https://sepolia.etherscan.io
+      - NEXT_PUBLIC_CHAIN_B_EXPLORER=https://base-sepolia.blockscout.com
+      
+      # Application Configuration
+      - NEXT_PUBLIC_APP_ENV=production
+      - NEXT_PUBLIC_ENABLE_DEBUG=false
+      - NEXT_PUBLIC_MOCK_MODE=true
+      
+      # Network Configuration
+      - NEXT_PUBLIC_CHAIN_A_ID=11155111
+      - NEXT_PUBLIC_CHAIN_B_ID=84532
+      - NEXT_PUBLIC_CHAIN_A_NAME=Sepolia
+      - NEXT_PUBLIC_CHAIN_B_NAME=Base Sepolia
+    
+    volumes:
+      # Development hot reload (comment out for production)
+      - ../apps/web/app:/app/apps/web/app:ro
+      - ../apps/web/components:/app/apps/web/components:ro
+      - ../apps/web/lib:/app/apps/web/lib:ro
+    
+    networks:
+      - anything-ai-network
+    
+    depends_on:
+      agent:
+        condition: service_healthy
+    
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    
+    restart: unless-stopped
+    
+    labels:
+      - "com.anything-ai.service=web"
+      - "com.anything-ai.environment=development"
+
+  # Nginx Reverse Proxy (Optional - for production-like setup)
+  nginx:
+    image: nginx:alpine
+    container_name: anything-ai-nginx
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      - nginx_cache:/var/cache/nginx
+      - nginx_logs:/var/log/nginx
+    depends_on:
+      - web
+      - agent
+    networks:
+      - anything-ai-network
+    restart: unless-stopped
+    profiles:
+      - production
+    labels:
+      - "com.anything-ai.service=nginx"
+      - "com.anything-ai.environment=production"
+
+# Network Configuration
+networks:
+  anything-ai-network:
+    driver: bridge
+    name: anything-ai-network
+    labels:
+      - "com.anything-ai.network=main"
+
+# Volume Configuration
+volumes:
+  agent_logs:
+    driver: local
+    labels:
+      - "com.anything-ai.volume=agent-logs"
+  
+  nginx_cache:
+    driver: local
+    labels:
+      - "com.anything-ai.volume=nginx-cache"
+  
+  nginx_logs:
+    driver: local
+    labels:
+      - "com.anything-ai.volume=nginx-logs"
+
+# Extension fields for reusability
+x-logging: &default-logging
+  driver: "json-file"
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-deploy: &default-deploy
+  restart_policy:
+    condition: on-failure
+    delay: 5s
+    max_attempts: 3
+    window: 120s
+  update_config:
+    parallelism: 1
+    delay: 10s
+    failure_action: rollback
+  rollback_config:
+    parallelism: 1
+    delay: 10s
+
+# Development Override Configuration
+# Use with: docker-compose -f docker-compose.yml -f docker-compose.dev.yml up
+x-development-overrides: &dev-overrides
+  environment:
+    - NODE_ENV=development
+    - LOG_LEVEL=debug
+  volumes:
+    - ../:/app/workspace:cached
+  command: ["npm", "run", "dev"]

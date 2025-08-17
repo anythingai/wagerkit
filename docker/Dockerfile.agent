@@ -1,0 +1,102 @@
+# =============================================================================
+# WAGERKIT - OMNICHAIN BETTING PLATFORM - AGENT SERVICE DOCKERFILE
+# =============================================================================
+
+# Multi-stage build for production optimization
+FROM node:18-alpine AS base
+
+# Install dependencies only when needed
+FROM base AS deps
+# Check https://github.com/nodejs/docker-node/tree/b4117f9333da4138b03a546ec926ef50a31506c3#nodealpine to understand why libc6-compat might be needed.
+RUN apk add --no-cache libc6-compat
+WORKDIR /app
+
+# Install pnpm
+RUN npm install -g pnpm@8.15.0
+
+# Copy package.json and pnpm-lock.yaml
+COPY package.json pnpm-lock.yaml* ./
+COPY apps/agent/package.json ./apps/agent/
+
+# Install dependencies
+RUN pnpm install --frozen-lockfile --prefer-offline
+
+# Rebuild the source code only when needed
+FROM base AS builder
+WORKDIR /app
+
+# Install pnpm
+RUN npm install -g pnpm@8.15.0
+
+# Copy node_modules from deps stage
+COPY --from=deps /app/node_modules ./node_modules
+COPY --from=deps /app/apps/agent/node_modules ./apps/agent/node_modules
+
+# Copy source code
+COPY . .
+
+# Build the agent service
+WORKDIR /app/apps/agent
+RUN pnpm run build
+
+# Production image, copy all the files and run the application
+FROM base AS runner
+WORKDIR /app
+
+# Create non-root user for security
+RUN addgroup --system --gid 1001 nodejs
+RUN adduser --system --uid 1001 agentjs
+
+# Install production dependencies only
+RUN npm install -g pnpm@8.15.0
+COPY --from=deps /app/package.json ./
+COPY --from=deps /app/apps/agent/package.json ./apps/agent/
+RUN pnpm install --prod --frozen-lockfile --prefer-offline
+
+# Copy built application
+COPY --from=builder --chown=agentjs:nodejs /app/apps/agent/dist ./apps/agent/dist
+COPY --from=builder --chown=agentjs:nodejs /app/apps/agent/package.json ./apps/agent/
+
+# Copy any additional configuration files if needed
+COPY --from=builder --chown=agentjs:nodejs /app/.env.example ./.env.example
+
+# Create logs directory
+RUN mkdir -p /app/logs && chown agentjs:nodejs /app/logs
+
+# Switch to non-root user
+USER agentjs
+
+# Expose port
+EXPOSE 3001
+
+# Set working directory to agent
+WORKDIR /app/apps/agent
+
+# Health check
+HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
+  CMD node -e "const http = require('http'); \
+    const options = { hostname: 'localhost', port: 3001, path: '/health', timeout: 2000 }; \
+    const req = http.request(options, (res) => { \
+      if (res.statusCode === 200) { process.exit(0); } else { process.exit(1); } \
+    }); \
+    req.on('error', () => process.exit(1)); \
+    req.on('timeout', () => process.exit(1)); \
+    req.end();"
+
+# Environment variables
+ENV NODE_ENV=production
+ENV PORT=3001
+ENV LOG_LEVEL=info
+
+# Start the application
+CMD ["node", "dist/index.js"]
+
+# Labels for better container management
+LABEL maintainer="Anything.ai"
+LABEL description="WagerKit Agent Service"
+LABEL version="1.0.0"
+LABEL org.opencontainers.image.source="https://github.com/wagerkit/eth-global-hack"
+LABEL org.opencontainers.image.title="WagerKit Agent Service"
+LABEL org.opencontainers.image.description="Backend agent service for cross-chain betting platform"
+LABEL org.opencontainers.image.version="1.0.0"
+LABEL org.opencontainers.image.vendor="WagerKit"

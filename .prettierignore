@@ -1,0 +1,9 @@
+node_modules
+.next
+dist
+build
+coverage
+artifacts
+typechain-types
+cache
+*.log

@@ -1,0 +1,30 @@
+packages:
+  # Frontend web application
+  - 'apps/web'
+  
+  # Backend agent service
+  - 'apps/agent'
+  
+  # Smart contracts workspace
+  - 'contracts'
+
+# Shared catalog for common dependencies
+catalog:
+  # TypeScript ecosystem
+  typescript: ^5.2.2
+  '@types/node': ^20.8.10
+  ts-node: ^10.9.1
+  
+  # Testing ecosystem
+  jest: ^29.7.0
+  '@types/jest': ^29.5.8
+  
+  # Linting and formatting
+  eslint: ^8.53.0
+  '@typescript-eslint/eslint-plugin': ^6.11.0
+  '@typescript-eslint/parser': ^6.11.0
+  prettier: ^3.1.0
+  
+  # Common utilities
+  dotenv: ^16.3.1
+  axios: ^1.6.2
